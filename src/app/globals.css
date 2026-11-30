@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-space: #04030a;
+  --color-ink: #e9e7ff;
+  --color-dim: #9b97c4;
+  --color-faint: #5f5b86;
+  --color-violet: #a78bfa;
+  --color-nebula: #c084fc;
+  --color-pinkstar: #f472b6;
+  --color-bluestar: #60a5fa;
+}
+
+:root { color-scheme: dark; }
+
+html, body {
+  height: 100%;
+  background: var(--color-space);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  letter-spacing: 0.005em;
+}
+
+::selection { background: rgba(167, 139, 250, 0.35); }
+
+/* Deep space backdrop used behind non-universe views (pure CSS, cheap) */
+.space-bg {
+  background:
+    radial-gradient(1200px 700px at 85% -10%, rgba(124, 58, 237, 0.16), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(59, 130, 246, 0.12), transparent 60%),
+    radial-gradient(700px 500px at 50% 50%, rgba(236, 72, 153, 0.05), transparent 70%),
+    var(--color-space);
+}
+.space-bg::before {
+  content: "";
+  position: absolute; inset: 0; pointer-events: none;
+  background-image:
+    radial-gradient(1px 1px at 20% 30%, rgba(255,255,255,0.5), transparent 60%),
+    radial-gradient(1px 1px at 70% 80%, rgba(255,255,255,0.35), transparent 60%),
+    radial-gradient(1.5px 1.5px at 40% 70%, rgba(196,181,253,0.5), transparent 60%),
+    radial-gradient(1px 1px at 85% 25%, rgba(255,255,255,0.4), transparent 60%),
+    radial-gradient(1px 1px at 10% 85%, rgba(147,197,253,0.4), transparent 60%);
+  background-size: 380px 380px, 520px 520px, 610px 610px, 290px 290px, 450px 450px;
+  opacity: 0.7;
+}
+
+@layer components {
+.glass {
+  background: linear-gradient(180deg, rgba(22, 18, 44, 0.8), rgba(12, 10, 26, 0.82));
+  border: 1px solid rgba(167, 139, 250, 0.14);
+  box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+.glass-solid { background: linear-gradient(180deg, rgba(20, 16, 40, 0.95), rgba(10, 8, 22, 0.96)); }
+.lite .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(14, 12, 30, 0.96); }
+
+.glass-soft {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(167, 139, 250, 0.1);
+}
+
+.input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(167, 139, 250, 0.16);
+  border-radius: 10px;
+  padding: 8px 11px;
+  color: var(--color-ink);
+  outline: none;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.input:focus { border-color: rgba(167, 139, 250, 0.6); box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.15); background: rgba(255,255,255,0.06); }
+.input::placeholder { color: var(--color-faint); }
+select.input option { background: #120f24; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 10px; padding: 7px 12px; font-weight: 500; font-size: 13px;
+  border: 1px solid rgba(167, 139, 250, 0.18); background: rgba(255,255,255,0.04); color: var(--color-ink);
+  transition: background .15s, border-color .15s, transform .1s, box-shadow .15s;
+  white-space: nowrap; cursor: pointer;
+}
+.btn:hover { background: rgba(167, 139, 250, 0.12); border-color: rgba(167, 139, 250, 0.35); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; pointer-events: none; }
+.btn-primary {
+  background: linear-gradient(135deg, #8b5cf6, #6366f1 55%, #ec4899);
+  border-color: transparent; color: white;
+  box-shadow: 0 6px 24px -6px rgba(139, 92, 246, 0.6);
+}
+.btn-primary:hover { filter: brightness(1.1); background: linear-gradient(135deg, #8b5cf6, #6366f1 55%, #ec4899); }
+.btn-danger:hover { background: rgba(244, 63, 94, 0.15); border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
+.btn-ghost { background: transparent; border-color: transparent; }
+.btn-ghost:hover { background: rgba(255,255,255,0.06); border-color: transparent; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; line-height: 1; padding: 4px 8px; border-radius: 999px;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); color: var(--color-dim);
+}
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: rgba(167,139,250,0.25) transparent; }
+.scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: rgba(167,139,250,0.25); border-radius: 6px; }
+
+.prose-mu { line-height: 1.6; color: #d9d6f5; }
+.prose-mu p { margin: 0 0 .6em; }
+.prose-mu ol, .prose-mu ul { padding-left: 1.25em; margin: .3em 0 .6em; }
+.prose-mu ol { list-style: decimal; }
+.prose-mu ul { list-style: disc; }
+.prose-mu li { margin: .15em 0; }
+.prose-mu strong { color: #fff; font-weight: 600; }
+.prose-mu code { background: rgba(167,139,250,0.12); padding: 1px 5px; border-radius: 5px; font-size: .92em; }
+.prose-mu h1, .prose-mu h2, .prose-mu h3 { font-weight: 600; color: #fff; margin: .8em 0 .3em; }
+.prose-mu a { color: #c4b5fd; text-decoration: underline; }
+
+}
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes pulseGlow { 0%,100% { opacity: .5 } 50% { opacity: 1 } }
+.anim .fade-up { animation: fadeUp .35s ease both; }
+.anim .slide-in { animation: slideIn .3s cubic-bezier(.2,.8,.2,1) both; }
+.anim .pulse-glow { animation: pulseGlow 2.4s ease-in-out infinite; }
+
+.no-anim *, .no-anim *::before, .no-anim *::after { transition: none !important; animation: none !important; }
+
+.kbd { font-size: 10.5px; padding: 1px 5px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.12); color: var(--color-dim); background: rgba(255,255,255,0.04); }
+
+.graph-label {
+  font-size: 11px; color: #e9e7ff; padding: 3px 7px; border-radius: 6px;
+  background: rgba(8, 6, 20, 0.85); border: 1px solid rgba(167,139,250,0.25); white-space: nowrap; pointer-events: none;
+}
