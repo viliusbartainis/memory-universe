@@ -240,6 +240,15 @@ async function main() {
     assert(tok.last_used_via === "mcp", "token last_used_via not recorded");
   });
 
+  await check("MCP via connector URL (token in path)", async () => {
+    const r = await call(`/api/mcp/${readToken}`, { body: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
+    assert(r.status === 200 && r.data.result.tools.some((t: any) => t.name === "get_context"), `connector tools/list: ${r.status}`);
+    const bad = await call(`/api/mcp/mu_invalidinvalidinvalidinvalid`, { body: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
+    assert(bad.status === 401, `invalid path token accepted: ${bad.status}`);
+    const junk = await call(`/api/mcp/notatoken`, { body: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
+    assert(junk.status === 401, "junk path token accepted");
+  });
+
   await check("approve queued update applies it with history", async () => {
     const s = (await call("/api/suggestions")).data.suggestions.find((x: any) => x.type === "update" && x.memory_ids.includes(m1.id));
     assert(s, "update suggestion missing");

@@ -129,6 +129,18 @@ curl -sf -H "Authorization: Bearer $MEMORY_UNIVERSE_TOKEN" \\
       </section>
 
       <section className="glass rounded-2xl p-5 space-y-3">
+        <h2 className="font-semibold flex items-center gap-2"><Plug size={16} className="text-violet-300" /> Connect Claude chat (claude.ai — works on Chromebook)</h2>
+        <ol className="text-[13px] text-dim list-decimal pl-5 space-y-1">
+          <li>Create a new token above (allow writing). The connector link appears below right after creation.</li>
+          <li>On claude.ai open <b>Settings → Connectors → Add custom connector</b>.</li>
+          <li>Name: <code>Memory Universe</code>, URL: the link below. Leave OAuth fields empty → <b>Add</b>.</li>
+          <li>In a chat, enable the connector (tools menu) and ask e.g. “What do you know about my Vinted Hub?”.</li>
+        </ol>
+        {newToken ? <CodeBlock code={`${origin}/api/mcp/${newToken}`} /> : <p className="text-[12px] text-amber-200/90">The link contains the token and is shown only once, right after creating a token.</p>}
+        <p className="text-[11.5px] text-faint">Treat this link like a password: anyone with it can read and add memories. Revoke the token to disable the link instantly.</p>
+      </section>
+
+      <section className="glass rounded-2xl p-5 space-y-3">
         <h2 className="font-semibold flex items-center gap-2"><Plug size={16} className="text-violet-300" /> 1. Connect Claude Code (MCP)</h2>
         <p className="text-[13px] text-dim">Run once on the machine where Claude Code runs (or add to a project’s <code>.mcp.json</code>). Claude gets tools: <code>get_context</code>, <code>search_memories</code>, <code>get_memory</code>, <code>list_projects</code>, and with a write token <code>create_memory</code>, <code>record_decision</code>, <code>update_memory</code>. Changes to important memories are queued in your Review inbox.</p>
         <CodeBlock code={mcpCmd} />

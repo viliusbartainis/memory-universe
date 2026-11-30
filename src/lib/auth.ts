@@ -70,6 +70,12 @@ async function tokenAuth(req: Request, via: string): Promise<AuthContext | null>
   const m = header.match(/^Bearer\s+(\S+)$/i);
   const raw = m?.[1] || req.headers.get("x-api-key");
   if (!raw) return null;
+  return authenticateRawToken(raw, via);
+}
+
+/** Validates a plaintext API token (used for header auth and connector URLs). */
+export async function authenticateRawToken(raw: string, via: string): Promise<AuthContext> {
+  if (!/^mu_[A-Za-z0-9_-]{20,}$/.test(raw)) throw new HttpError(401, "Invalid or revoked API token");
   const sql = await db();
   const rows = await sql<{ id: string; user_id: string; scopes: string[] }[]>`
     SELECT id, user_id, scopes FROM api_tokens
