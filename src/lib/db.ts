@@ -13,10 +13,14 @@ function createClient(): Sql {
   // to the server as startup settings (and the server rejects them).
   const u = new URL(raw);
   for (const p of ["channel_binding", "pgbouncer", "connect_timeout", "options"]) u.searchParams.delete(p);
-  const url = u.toString();
+  let url = u.toString();
   const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
-  const sslEnv = process.env.DATABASE_SSL;
+  // Precedence: sslmode in the URL > DATABASE_SSL env > auto (remote hosts use SSL)
+  const urlSsl = u.searchParams.get("sslmode");
+  const sslEnv = urlSsl ? (urlSsl === "disable" ? "disable" : "require") : process.env.DATABASE_SSL;
+  u.searchParams.delete("sslmode");
   const ssl = sslEnv === "disable" ? false : sslEnv === "require" || !isLocal ? "require" : false;
+  url = u.toString();
   return postgres(url, {
     ssl,
     max: Number(process.env.DATABASE_POOL_MAX || 5),
