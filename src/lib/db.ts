@@ -7,8 +7,13 @@ type Sql = ReturnType<typeof postgres>;
 const g = globalThis as unknown as { __muSql?: Sql; __muMigrated?: Promise<void> };
 
 function createClient(): Sql {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not configured");
+  const raw = process.env.DATABASE_URL;
+  if (!raw) throw new Error("DATABASE_URL is not configured");
+  // Neon/Supabase URLs may carry libpq-only params that postgres.js would forward
+  // to the server as startup settings (and the server rejects them).
+  const u = new URL(raw);
+  for (const p of ["channel_binding", "pgbouncer", "connect_timeout", "options"]) u.searchParams.delete(p);
+  const url = u.toString();
   const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
   const sslEnv = process.env.DATABASE_SSL;
   const ssl = sslEnv === "disable" ? false : sslEnv === "require" || !isLocal ? "require" : false;
@@ -17,7 +22,7 @@ function createClient(): Sql {
     max: Number(process.env.DATABASE_POOL_MAX || 5),
     idle_timeout: 20,
     connect_timeout: 15,
-    prepare: !process.env.DATABASE_URL?.includes("pgbouncer=true"),
+    prepare: !raw.includes("pgbouncer=true") && !raw.includes("-pooler."),
     onnotice: () => {},
   });
 }
