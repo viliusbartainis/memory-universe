@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { MEMORY_COLUMNS } from "./memories";
 import { searchMemories } from "./search";
+import { SECOND_BRAIN_INSTRUCTIONS } from "./workflow";
 import type { Category, Memory } from "./types";
 
 type Mem = Memory & { category_name?: string | null; category_slug?: string | null };
@@ -70,11 +71,9 @@ export async function generateClaudeMd(userId: string, baseUrl?: string) {
     sec("Current goals", goals),
     sec("Recent decisions", decisions),
     assumptions.length ? `## Unconfirmed — verify before relying on these\n\n${assumptions.map((m) => bullet(m)).join("\n")}\n` : "",
-    `## Memory system`,
+    `## Memory system${baseUrl ? ` (MCP server \`memory-universe\`, ${baseUrl})` : ""}`,
     ``,
-    `- Before starting substantial work, fetch relevant context${baseUrl ? ` (MCP server \`memory-universe\` → \`get_context\`, or \`GET ${baseUrl}/api/v1/context?project=<name>&q=<task>\`)` : " from Memory Universe"}.`,
-    `- After finishing, record important decisions with \`record_decision\` and new durable facts with \`create_memory\`.`,
-    `- Never invent personal information. If something is unknown, ask.`,
+    SECOND_BRAIN_INSTRUCTIONS,
     ``,
   ].filter((l) => l !== "").join("\n").replace(/\n{3,}/g, "\n\n");
 }
@@ -174,8 +173,19 @@ export async function buildContext(userId: string, opts: { project?: string; que
     WHERE m.user_id = ${userId} AND m.status = 'confirmed' AND (c.slug IN ('ai-instructions', 'personal-preferences') OR m.kind IN ('instruction', 'preference'))
     ORDER BY m.importance DESC, m.updated_at DESC LIMIT 15`;
   if (core.length) {
-    parts.unshift(`## How to work with this user\n\n${core.map((m) => bullet(m)).join("\n")}\n`);
+    parts.unshift(`## Rules for AI — follow these\n\n${core.filter((m) => !m.tags.includes("hub")).map((m) => bullet(m)).join("\n")}\n`);
     used.push(...core.map((m) => m.id));
+  }
+  // Open points from the last session(s): global "Next time" + the project's own
+  const next = await sql<Mem[]>`
+    SELECT ${sql.unsafe(MEMORY_COLUMNS)} FROM memories
+    WHERE user_id = ${userId} AND status <> 'archived' AND ('hub:next' = ANY(tags) OR 'next-time' = ANY(tags))
+      ${projectId ? sql`AND (project_id = ${projectId} OR 'hub:next' = ANY(tags))` : sql``}
+    ORDER BY updated_at DESC LIMIT 3`;
+  const openNext = next.filter((m) => m.content.trim() && m.content.trim() !== "Nothing open." && !m.content.startsWith("Open points to continue"));
+  if (openNext.length) {
+    parts.splice(1, 0, `## Next time (open points from last session)\n\n${openNext.map((m) => `**${m.title}** (${d(m.updated_at)})\n${m.content.trim()}`).join("\n\n")}\n`);
+    used.push(...openNext.map((m) => m.id));
   }
   if (opts.query?.trim()) {
     const { results } = await searchMemories(userId, { q: opts.query, limit: 25, status: "confirmed,assumption" });

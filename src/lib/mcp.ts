@@ -6,7 +6,9 @@ import { z } from "zod";
 import { db } from "./db";
 import { HttpError } from "./http";
 import type { AuthContext } from "./auth";
-import { createMemory, getMemoryDetail, updateMemory, MEMORY_COLUMNS, memoryInput } from "./memories";
+import { createMemory, findDuplicates, getMemoryDetail, updateMemory, MEMORY_COLUMNS, memoryInput } from "./memories";
+import { ensureHub } from "./hubs";
+import { SECOND_BRAIN_INSTRUCTIONS } from "./workflow";
 import { searchMemories } from "./search";
 import { buildContext } from "./exporters";
 import { MEMORY_KINDS } from "./types";
@@ -115,8 +117,91 @@ const TOOLS: Tool[] = [
     run: async (a, args) => {
       const project = typeof args.project === "string" ? await findProjectId(a.userId, args.project) : null;
       const input = memoryInput.parse({ ...args, project_id: project, source: "claude (mcp)" });
+      // Update old notes instead of making duplicates
+      const sql = await db();
+      const near = (await findDuplicates(sql, a.userId, { title: input.title, content: input.content })).filter((d) => d.score >= 0.75);
+      if (near.length) {
+        return `Not created: this is already stored as [${near[0].id}] “${near[0].title}”. Call get_memory on it and, if something changed, use update_memory instead of creating a duplicate.`;
+      }
       const { memory, duplicates } = await createMemory(a.userId, input, "mcp");
       return `Created memory ${memory.id}: ${memory.title}${duplicates.length ? `\nPossible duplicates flagged for review: ${duplicates.map((d) => d.title).join(", ")}` : ""}`;
+    },
+  },
+  {
+    name: "save_rule",
+    description: "Every time the user corrects you or says they like/dislike something, save it as a rule with their EXACT quote and the reason. Rules are linked to the 'Rules for AI' hub and returned by get_context in every future chat.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      required: ["rule", "quote"],
+      properties: {
+        rule: str("The rule as a short instruction, e.g. 'Answer in numbered points 1-10'"),
+        quote: str("The user's exact words"),
+        reason: str("Why the user wants this (if said)"),
+        importance: { type: "integer", minimum: 1, maximum: 5 },
+      },
+    },
+    run: async (a, args) => {
+      const p = z.object({ rule: z.string().min(1).max(300), quote: z.string().min(1).max(4000), reason: z.string().max(2000).optional(), importance: z.number().int().min(1).max(5).optional() }).parse(args);
+      const sql = await db();
+      const hub = await ensureHub(a.userId, "rules", sql);
+      const content = `> "${p.quote}"${p.reason ? `\n\nWhy: ${p.reason}` : ""}`;
+      const near = (await findDuplicates(sql, a.userId, { title: p.rule, content })).filter((d) => d.score >= 0.75);
+      if (near.length) return `Rule already stored as [${near[0].id}] “${near[0].title}”. Use update_memory if it changed.`;
+      const { memory } = await createMemory(a.userId, {
+        title: p.rule, content, kind: "instruction", category: "ai-instructions", importance: p.importance ?? 4,
+        tags: ["rule"], source: "claude (mcp): user correction",
+      }, "mcp");
+      await sql`INSERT INTO memory_links (user_id, source_id, target_id, kind, strength, auto)
+                VALUES (${a.userId}, ${memory.id}, ${hub}, 'part_of', 1, false) ON CONFLICT DO NOTHING`;
+      return `Saved rule ${memory.id} and linked it to “Rules for AI”.`;
+    },
+  },
+  {
+    name: "log_session",
+    description: "At the end of each work session: write a short log of what was done and the open points for next time. Appends to today's log note and replaces the 'Next time' note (per project if given), so the next chat can continue right away.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      required: ["summary", "next_steps"],
+      properties: {
+        summary: str("What was done in this session (2-6 short points)"),
+        next_steps: { type: "array", items: { type: "string" }, description: "Open points to continue next time" },
+        project: str("Project name or id (optional)"),
+      },
+    },
+    run: async (a, args) => {
+      const p = z.object({ summary: z.string().min(1).max(8000), next_steps: z.array(z.string().max(500)).max(30), project: z.string().optional() }).parse(args);
+      const sql = await db();
+      const projectId = p.project ? await findProjectId(a.userId, p.project) : null;
+      const today = new Date().toISOString().slice(0, 10);
+      const logTitle = `Log ${today}`;
+      const time = new Date().toISOString().slice(11, 16);
+      const entry = `### ${time} UTC${p.project ? ` · ${p.project}` : ""}\n${p.summary}`;
+      const [log] = await sql<{ id: string; content: string }[]>`SELECT id, content FROM memories WHERE user_id = ${a.userId} AND title = ${logTitle} AND 'log' = ANY(tags) LIMIT 1`;
+      let logId: string;
+      if (log) {
+        await updateMemory(a.userId, log.id, { content: `${log.content}\n\n${entry}`, change_note: "Session log appended" }, "user");
+        logId = log.id;
+      } else {
+        logId = (await createMemory(a.userId, { title: logTitle, content: entry, kind: "note", category: "tasks", importance: 2, tags: ["log"], source: "claude (mcp): session log" }, "mcp")).memory.id;
+      }
+      // Next time note: one per project, or the global hub
+      const nextTitle = projectId ? `Next time: ${p.project}` : "Next time";
+      const nextContent = p.next_steps.length ? p.next_steps.map((s, i) => `${i + 1}. ${s}`).join("\n") : "Nothing open.";
+      let nextId: string;
+      if (projectId) {
+        const [n] = await sql<{ id: string }[]>`SELECT id FROM memories WHERE user_id = ${a.userId} AND project_id = ${projectId} AND 'next-time' = ANY(tags) LIMIT 1`;
+        if (n) { await updateMemory(a.userId, n.id, { content: nextContent, change_note: `Updated after session ${today}` }, "user"); nextId = n.id; }
+        else nextId = (await createMemory(a.userId, { title: nextTitle, content: nextContent, kind: "task", category: "tasks", importance: 4, tags: ["next-time"], project_id: projectId, source: "claude (mcp): session log" }, "mcp")).memory.id;
+      } else {
+        nextId = await ensureHub(a.userId, "next", sql);
+        await updateMemory(a.userId, nextId, { content: nextContent, change_note: `Updated after session ${today}` }, "user");
+      }
+      await sql`INSERT INTO memory_links (user_id, source_id, target_id, kind, strength, auto)
+                SELECT ${a.userId}, ${logId}, ${nextId}, 'related', 0.6, false
+                WHERE NOT EXISTS (SELECT 1 FROM memory_links WHERE (source_id = ${logId} AND target_id = ${nextId}) OR (source_id = ${nextId} AND target_id = ${logId}))`;
+      return `Logged session in “${logTitle}” and updated “${nextTitle}” (${p.next_steps.length} open points).`;
     },
   },
   {
@@ -186,7 +271,7 @@ export async function handleRpc(auth: AuthContext, msg: JsonRpc): Promise<object
           protocolVersion: SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[1],
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: "Personal memory of the user. Call get_context before substantial work; record_decision / create_memory after. Never invent personal information.",
+          instructions: SECOND_BRAIN_INSTRUCTIONS,
         });
       }
       case "ping":

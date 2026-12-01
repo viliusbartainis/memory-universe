@@ -81,7 +81,13 @@ async function main() {
     const d = (await call(`/api/memories/${m2.id}`)).data;
     assert(d.links.some((l: any) => l.other_id === project.id && l.kind === "part_of"), "no part_of link to project");
     const g = (await call("/api/graph")).data;
-    assert(g.nodes.length === 4, `graph nodes ${g.nodes.length}`);
+    const real = g.nodes.filter((n: any) => !n.tags.includes("hub"));
+    assert(real.length === 4, `graph nodes ${real.length}`);
+    const start = g.nodes.find((n: any) => n.tags.includes("hub:start"));
+    assert(start, "Start hub not created for project");
+    assert(g.links.some((l: any) => l.source === project.id && l.target === start.id), "project not linked to Start hub");
+    const orphans = g.nodes.filter((n: any) => !g.links.some((l: any) => l.source === n.id || l.target === n.id));
+    assert(orphans.length === 0, `floating memories: ${orphans.map((o: any) => o.title).join(", ")}`);
     assert(g.links.some((l: any) => [l.source, l.target].includes(m1.id)), "pricing memory not linked to anything");
   });
 
@@ -93,7 +99,12 @@ async function main() {
     const k = (await call(`/api/memories?kind=goal`)).data;
     assert(k.results.length === 1 && k.results[0].id === m3.id, "kind filter failed");
     const imp = (await call(`/api/memories?minImportance=5`)).data;
-    assert(imp.results.length === 2, `importance filter: ${imp.results.length}`);
+    assert(imp.results.filter((x: any) => !x.tags.includes("hub")).length === 2, `importance filter: ${imp.results.length}`);
+    const pre = (await call(`/api/memories/${m3.id}`)).data.memory;
+    await call(`/api/memories/${m3.id}`, { method: "PATCH", body: { content: "Study the Italian game daily" } });
+    const post = (await call(`/api/memories/${m3.id}`)).data.memory;
+    assert(post.kind === pre.kind && post.importance === pre.importance && post.status === pre.status && post.tags.join() === pre.tags.join(), "partial update reset other fields");
+    await call(`/api/memories/${m3.id}`, { method: "PATCH", body: { content: pre.content } });
   });
 
   await check("update keeps revision history + restore", async () => {
@@ -238,6 +249,28 @@ async function main() {
     assert(bad.data.result.isError, "invalid args should be tool error");
     const tok = (await call("/api/tokens")).data.tokens.find((t: any) => t.name === "Claude Code");
     assert(tok.last_used_via === "mcp", "token last_used_via not recorded");
+  });
+
+  await check("second brain: save_rule, dedupe, log_session, context", async () => {
+    const rpc = (name: string, args: unknown) => call("/api/mcp", { token: writeToken, body: { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: args } } });
+    const text = (r: any) => String(r.data.result?.content?.[0]?.text);
+    const init = await call("/api/mcp", { token: writeToken, body: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } } });
+    assert(String(init.data.result.instructions).includes("save_rule"), "workflow instructions missing");
+    const r1 = await rpc("save_rule", { rule: "Never use emojis in listings", quote: "nenaudok emoji skelbimuose", reason: "looks unprofessional" });
+    assert(text(r1).includes("Rules for AI"), text(r1));
+    const r2 = await rpc("save_rule", { rule: "Never use emojis in listings", quote: "nenaudok emoji skelbimuose", reason: "looks unprofessional" });
+    assert(text(r2).includes("already stored"), `duplicate rule created: ${text(r2)}`);
+    const d1 = await rpc("create_memory", { title: "Use PostgreSQL for the hub", content: "Decided to store Vinted Hub data in PostgreSQL." });
+    assert(text(d1).startsWith("Not created"), `duplicate memory created: ${text(d1)}`);
+    const l1 = await rpc("log_session", { summary: "Built profit page", next_steps: ["Add stock chart", "Test on phone"], project: "Vinted Hub" });
+    assert(text(l1).includes("Next time: Vinted Hub"), text(l1));
+    const l2 = await rpc("log_session", { summary: "Fixed bug", next_steps: ["Deploy"], project: "Vinted Hub" });
+    assert(text(l2).includes("1 open points"), text(l2));
+    const logs = (await call("/api/search?q=Log&tags=log")).data.results;
+    assert(logs.length === 1 && logs[0].content.includes("Built profit page") && logs[0].content.includes("Fixed bug"), "log not appended to one daily note");
+    const ctx = await call(`/api/v1/context?project=Vinted%20Hub&q=stock`, { token: readToken });
+    assert(String(ctx.data).includes("Rules for AI") && String(ctx.data).includes("Never use emojis"), "rules missing from context");
+    assert(String(ctx.data).includes("Next time") && String(ctx.data).includes("1. Deploy") && !String(ctx.data).includes("Add stock chart"), "next-time not replaced/returned");
   });
 
   await check("MCP via connector URL (token in path)", async () => {

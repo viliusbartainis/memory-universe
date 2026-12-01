@@ -29,7 +29,20 @@ export const memoryInput = z.object({
 });
 export type MemoryInput = z.input<typeof memoryInput>;
 
-export const memoryPatch = memoryInput.partial().extend({
+// Explicit optional fields WITHOUT defaults: `memoryInput.partial()` would keep `.default()` values
+// and silently reset kind/status/importance/tags/source on partial updates.
+export const memoryPatch = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  content: z.string().max(100_000).optional(),
+  category_id: z.string().uuid().nullable().optional(),
+  category: z.string().max(100).optional(),
+  project_id: z.string().uuid().nullable().optional(),
+  kind: z.enum(MEMORY_KINDS).optional(),
+  status: z.enum(MEMORY_STATUSES).optional(),
+  importance: z.coerce.number().int().min(1).max(5).optional(),
+  tags: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
+  task_status: z.enum(TASK_STATUSES).nullable().optional(),
+  due_at: z.string().datetime({ offset: true }).nullable().optional().or(z.literal("").transform(() => null)),
   change_note: z.string().max(500).optional(),
   expected_version: z.number().int().optional(),
 });
@@ -302,6 +315,31 @@ export async function autoLink(sql: Sql, userId: string, mem: Memory) {
                VALUES (${userId}, ${mem.id}, ${other}, 'related', ${Math.min(1, s)}, true)`;
     }
   });
+  await connectToHubs(sql, userId, mem);
+}
+
+/**
+ * "Nothing floats alone": projects link to the Start hub, instructions/preferences to "Rules for AI",
+ * and any memory still without links is attached to its category's strongest memory (or Start).
+ */
+async function connectToHubs(sql: Sql, userId: string, mem: Memory) {
+  if (mem.tags.some((t) => t.startsWith("hub:"))) return;
+  const { ensureHub } = await import("./hubs");
+  const link = async (target: string, kind: string, strength: number) => {
+    if (target === mem.id) return;
+    await sql`INSERT INTO memory_links (user_id, source_id, target_id, kind, strength, auto)
+              SELECT ${userId}, ${mem.id}, ${target}, ${kind}, ${strength}, true
+              WHERE NOT EXISTS (SELECT 1 FROM memory_links WHERE (source_id = ${mem.id} AND target_id = ${target}) OR (source_id = ${target} AND target_id = ${mem.id}))`;
+  };
+  if (mem.kind === "project") await link(await ensureHub(userId, "start", sql), "part_of", 1);
+  if (mem.kind === "instruction") await link(await ensureHub(userId, "rules", sql), "part_of", 1);
+  const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM memory_links WHERE source_id = ${mem.id} OR target_id = ${mem.id}`;
+  if (n > 0) return;
+  const anchor = mem.category_id
+    ? await sql<{ id: string }[]>`SELECT id FROM memories WHERE user_id = ${userId} AND category_id = ${mem.category_id} AND id <> ${mem.id}
+        AND status <> 'archived' ORDER BY importance DESC, created_at LIMIT 1`
+    : [];
+  await link(anchor[0]?.id ?? (await ensureHub(userId, "start", sql)), "related", 0.3);
 }
 
 export async function findDuplicates(sql: Sql, userId: string, mem: { id?: string; title: string; content: string }) {
