@@ -18,9 +18,12 @@
 - [x] Adaptive quality, lightweight mode, animation toggle, responsive/mobile layout
 - [x] E2E smoke test (22 checks) + AI pipeline verified against a mock API + browser screenshots
 
+- [x] Deployed: Render Free (web) + Neon Free (Postgres)
+- [x] claude.ai custom connector (/api/mcp/<token>) — verified with real data
+- [x] Second-brain workflow: save_rule, log_session, Start/Rules/Next-time hubs, no duplicates, project-scoped rules
+
 ## Next
-- [ ] Deploy (needs Vercel/Render + a Postgres URL — see README)
-- [ ] Verify AI features with a real `ANTHROPIC_API_KEY`
+- [ ] Verify in-app AI features with a real `ANTHROPIC_API_KEY` (optional, paid)
 - [ ] pgvector for semantic search beyond ~10k memories
 - [ ] Obsidian vault export as .zip (one file per memory with [[links]])
 - [ ] OAuth for MCP (currently bearer token; works with Claude Code `--header`)
