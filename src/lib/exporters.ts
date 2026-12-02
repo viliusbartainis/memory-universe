@@ -171,6 +171,7 @@ export async function buildContext(userId: string, opts: { project?: string; que
     SELECT ${sql.unsafe(MEMORY_COLUMNS.split(", ").map((c) => "m." + c).join(", "))} FROM memories m
     JOIN categories c ON c.id = m.category_id
     WHERE m.user_id = ${userId} AND m.status = 'confirmed' AND (c.slug IN ('ai-instructions', 'personal-preferences') OR m.kind IN ('instruction', 'preference'))
+      AND (m.project_id IS NULL ${projectId ? sql`OR m.project_id = ${projectId}` : sql``})
     ORDER BY m.importance DESC, m.updated_at DESC LIMIT 15`;
   if (core.length) {
     parts.unshift(`## Rules for AI — follow these\n\n${core.filter((m) => !m.tags.includes("hub")).map((m) => bullet(m)).join("\n")}\n`);

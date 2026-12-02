@@ -138,11 +138,13 @@ const TOOLS: Tool[] = [
         rule: str("The rule as a short instruction, e.g. 'Answer in numbered points 1-10'"),
         quote: str("The user's exact words"),
         reason: str("Why the user wants this (if said)"),
+        project: str("Project name if the rule only applies to one project (e.g. a video channel); omit for general rules"),
         importance: { type: "integer", minimum: 1, maximum: 5 },
       },
     },
     run: async (a, args) => {
-      const p = z.object({ rule: z.string().min(1).max(300), quote: z.string().min(1).max(4000), reason: z.string().max(2000).optional(), importance: z.number().int().min(1).max(5).optional() }).parse(args);
+      const p = z.object({ rule: z.string().min(1).max(300), quote: z.string().min(1).max(4000), reason: z.string().max(2000).optional(), project: z.string().max(200).optional(), importance: z.number().int().min(1).max(5).optional() }).parse(args);
+      const projectId = p.project ? await findProjectId(a.userId, p.project) : null;
       const sql = await db();
       const hub = await ensureHub(a.userId, "rules", sql);
       const content = `> "${p.quote}"${p.reason ? `\n\nWhy: ${p.reason}` : ""}`;
@@ -150,11 +152,11 @@ const TOOLS: Tool[] = [
       if (near.length) return `Rule already stored as [${near[0].id}] “${near[0].title}”. Use update_memory if it changed.`;
       const { memory } = await createMemory(a.userId, {
         title: p.rule, content, kind: "instruction", category: "ai-instructions", importance: p.importance ?? 4,
-        tags: ["rule"], source: "claude (mcp): user correction",
+        tags: ["rule"], project_id: projectId, source: "claude (mcp): user correction",
       }, "mcp");
       await sql`INSERT INTO memory_links (user_id, source_id, target_id, kind, strength, auto)
                 VALUES (${a.userId}, ${memory.id}, ${hub}, 'part_of', 1, false) ON CONFLICT DO NOTHING`;
-      return `Saved rule ${memory.id} and linked it to “Rules for AI”.`;
+      return `Saved rule ${memory.id} and linked it to “Rules for AI”${projectId ? " (applies only to this project)" : ""}.`;
     },
   },
   {

@@ -260,6 +260,12 @@ async function main() {
     assert(text(r1).includes("Rules for AI"), text(r1));
     const r2 = await rpc("save_rule", { rule: "Never use emojis in listings", quote: "nenaudok emoji skelbimuose", reason: "looks unprofessional" });
     assert(text(r2).includes("already stored"), `duplicate rule created: ${text(r2)}`);
+    const pr = await rpc("save_rule", { rule: "Hub screens use dark theme", quote: "hubas tik tamsus", project: "Vinted Hub" });
+    assert(text(pr).includes("only to this project"), text(pr));
+    const otherCtx = String((await call(`/api/v1/context?q=chess`, { token: readToken })).data);
+    assert(!otherCtx.includes("Hub screens use dark theme"), "project rule leaked into general context");
+    const hubCtx = String((await call(`/api/v1/context?project=Vinted%20Hub`, { token: readToken })).data);
+    assert(hubCtx.includes("Hub screens use dark theme"), "project rule missing from its project context");
     const d1 = await rpc("create_memory", { title: "Use PostgreSQL for the hub", content: "Decided to store Vinted Hub data in PostgreSQL." });
     assert(text(d1).startsWith("Not created"), `duplicate memory created: ${text(d1)}`);
     const l1 = await rpc("log_session", { summary: "Built profit page", next_steps: ["Add stock chart", "Test on phone"], project: "Vinted Hub" });
